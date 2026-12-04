@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>three-perf-toolkit unit tests (WebGL)</title>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js" } }</script>
+<style>body{font:14px ui-monospace,monospace;background:#111;color:#ddd;padding:16px}.ok{color:#6c6}.bad{color:#f66}</style></head>
+<body><pre id="out">running…</pre>
+<script type="module">
+// Browser unit tests for the parts that do not need a visible scene. Run: python -m http.server, open this page.
+import * as THREE from 'three';
+import { createTextureCache, uploadOneTexturePerFrame, loadBitmapTexture, precompile } from '../src/texture-tools.js';
+import { octGlsl, octScale } from '../src/octahedral.js';
+import { selectBackend, setBackendPreference } from '../src/backend-select.js';
+import { installLightChunks, cheapLights } from '../src/webgl-light-chunks.js';
+
+const results = [];
+const test = async (name, fn) => { try { const d = await fn(); results.push([true, name, d || '']); } catch (e) { results.push([false, name, String(e && e.message || e)]); } };
+const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
+const renderer = new THREE.WebGLRenderer(); renderer.setSize(64, 64);
+
+// tiny red PNG as a data URL (works with TextureLoader and fetch)
+const c = document.createElement('canvas'); c.width = c.height = 4; const g = c.getContext('2d'); g.fillStyle = '#f00'; g.fillRect(0, 0, 4, 4);
+const PNG = c.toDataURL('image/png');
+
+await test('createTextureCache: same url -> same promise, settings applied once', async () => {
+  const cache = createTextureCache();
+  const a = cache.get(PNG, { name: 'first' }), b = cache.get(PNG, { name: 'second' });
+  assert(a === b, 'promises differ');
+  const t = await a; assert(t.name === 'first' && t.isTexture, 'settings of first caller expected');
+});
+await test('createTextureCache: failed load is not cached', async () => {
+  const cache = createTextureCache();
+  let failed = false; try { await cache.get('data:image/png;base64,AAAA'); } catch (_) { failed = true; }
+  assert(failed, 'expected rejection');
+  const p = cache.get(PNG); assert((await p).isTexture, 'retry should work');
+});
+await test('loadBitmapTexture: returns an ImageBitmap texture with flipY=false', async () => {
+  const t = await loadBitmapTexture(PNG, { colorSpace: THREE.SRGBColorSpace });
+  assert(t.isTexture && t.flipY === false, 'flipY');
+  assert(typeof ImageBitmap !== 'undefined' && t.image instanceof ImageBitmap, 'expected ImageBitmap');
+});
+await test('uploadOneTexturePerFrame: textures reach the GPU one frame apart', async () => {
+  const mk = () => { const t = new THREE.CanvasTexture(c); t.needsUpdate = true; return t; };
+  const ts = [mk(), mk(), mk()];
+  const before = renderer.info.memory.textures;
+  const marks = [];
+  const p = uploadOneTexturePerFrame(renderer, ts);
+  for (let i = 0; i < 12; i++) { await new Promise((r) => requestAnimationFrame(r)); marks.push(renderer.info.memory.textures - before); }
+  await p;
+  const after = renderer.info.memory.textures - before;
+  assert(after === 3, 'expected 3 uploaded, got ' + after);
+  assert(marks.some((m) => m === 1) || marks.some((m) => m === 2), 'upload should be staggered: ' + marks.join(','));
+  return 'per-frame counts: ' + marks.join(',');
+});
+await test('precompile: resolves (with timeout guard) and does not throw on a normal scene', async () => {
+  const scene = new THREE.Scene(); scene.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()), new THREE.PointLight());
+  const cam = new THREE.PerspectiveCamera(); const t = performance.now();
+  await precompile(renderer, scene, cam, scene, 4000);
+  return Math.round(performance.now() - t) + ' ms';
+});
+await test('precompile: null object returns immediately', async () => { await precompile(renderer, null, null, null); });
+
+await test('octahedral GLSL matches a JS reference (500 directions)', async () => {
+  const N = 512;
+  // render a quad whose fragment shader maps uv -> direction (via a lookup of 500 dirs in a data texture) and writes octUv
+  const dirs = []; let s = 7; const R = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
+  for (let i = 0; i < 500; i++) { const v = new THREE.Vector3(R() * 2 - 1, R() * 2 - 1, R() * 2 - 1).normalize(); dirs.push(v); }
+  const data = new Float32Array(512 * 4); dirs.forEach((v, i) => { data[i * 4] = v.x; data[i * 4 + 1] = v.y; data[i * 4 + 2] = v.z; data[i * 4 + 3] = 1; });
+  const tex = new THREE.DataTexture(data, 512, 1, THREE.RGBAFormat, THREE.FloatType); tex.needsUpdate = true; tex.minFilter = tex.magFilter = THREE.NearestFilter;
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { t: { value: tex } }, depthTest: false,
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+    fragmentShader: 'uniform sampler2D t; varying vec2 vUv;\n' + octGlsl(N) + '\nvoid main(){ vec3 d = texture2D(t, vUv).xyz; gl_FragColor = vec4(octUv(d), 0., 1.); }',
+  });
+  const rt = new THREE.WebGLRenderTarget(512, 1, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
+  renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(null);
+  const out = new Float32Array(512 * 4); renderer.readRenderTargetPixels(rt, 0, 0, 512, 1, out);
+  const sc = octScale(N), sgn = (v) => (v >= 0 ? 1 : -1);
+  let worst = 0;
+  dirs.forEach((d, i) => {
+    const l = Math.abs(d.x) + Math.abs(d.y) + Math.abs(d.z); const x = d.x / l, y = d.y / l, z = d.z / l;
+    let ox = x, oz = z; if (y < 0) { ox = (1 - Math.abs(z)) * sgn(x); oz = (1 - Math.abs(x)) * sgn(z); }
+    const ru = ox * sc + 0.5, rv = oz * sc + 0.5;
+    worst = Math.max(worst, Math.abs(out[i * 4] - ru), Math.abs(out[i * 4 + 1] - rv));
+  });
+  assert(worst < 1e-4, 'max uv error ' + worst);
+  // +Y must land in the centre of the image
+  return 'max uv error ' + worst.toExponential(2);
+});
+
+await test('backend-select: forced webgl', async () => {
+  setBackendPreference('webgl', { storagePrefix: 'tpt-test' }); const r = await selectBackend({ storagePrefix: 'tpt-test' });
+  assert(r.backend === 'webgl' && r.reason === 'forced-webgl', JSON.stringify(r)); setBackendPreference('auto', { storagePrefix: 'tpt-test' });
+});
+await test('backend-select: two unfinished startups -> webgl', async () => {
+  if (!navigator.gpu) return 'skipped (no WebGPU in this browser)';
+  setBackendPreference('auto', { storagePrefix: 'tpt-test' });
+  localStorage.setItem('tpt-test.webgpuTries', JSON.stringify({ n: 2, t: Date.now() }));
+  const r = await selectBackend({ storagePrefix: 'tpt-test' });
+  localStorage.removeItem('tpt-test.webgpuTries');
+  assert(r.backend === 'webgl' && r.reason === 'previous-startup-incomplete', JSON.stringify(r));
+});
+await test('backend-select: stale counters (older than lifetime) are ignored', async () => {
+  if (!navigator.gpu) return 'skipped (no WebGPU in this browser)';
+  localStorage.setItem('tpt-test.webgpuTries', JSON.stringify({ n: 5, t: Date.now() - 4 * 24 * 3600 * 1000 }));
+  const r = await selectBackend({ storagePrefix: 'tpt-test' });
+  localStorage.removeItem('tpt-test.webgpuTries'); localStorage.removeItem('tpt-test.webgpuTries');
+  assert(r.reason !== 'previous-startup-incomplete', JSON.stringify(r));
+  return 'reason: ' + r.reason;
+});
+
+await test('webgl-light-chunks: patches apply once and are idempotent', async () => {
+  const a = installLightChunks(), b = installLightChunks();
+  assert(a.skipInvisibleLights && a.cheapLights && b.skipInvisibleLights && b.cheapLights, JSON.stringify([a, b]));
+  const n = THREE.ShaderChunk.lights_fragment_begin.split('SKIP_INVISIBLE_LIGHTS').length - 1;
+  assert(n === 2, 'expected 2 wrapped calls, got ' + n);
+});
+await test('cheapLights: only matte standard materials switch; toggling back works', async () => {
+  const matte = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }), shiny = new THREE.MeshStandardMaterial({ roughness: 0.2, metalness: 1 });
+  assert(cheapLights(matte, true) === true && matte.defines.CHEAP_LIGHT === '', 'matte on');
+  assert(cheapLights(matte, true) === false, 'second call is a no-op');
+  assert(cheapLights(shiny, true) === false && !(shiny.defines && 'CHEAP_LIGHT' in shiny.defines), 'shiny must stay');
+  assert(cheapLights(matte, false) === true && !('CHEAP_LIGHT' in matte.defines), 'off');
+  assert(cheapLights(new THREE.MeshBasicMaterial(), true) === false, 'basic material ignored');
+});
+await test('cheapLights material actually renders (shader compiles with the patched chunk)', async () => {
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(); cam.position.z = 3;
+  const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }); cheapLights(m, true);
+  scene.add(new THREE.Mesh(new THREE.SphereGeometry(), m), new THREE.PointLight(0xffffff, 50, 20), new THREE.SpotLight(0xffffff, 50));
+  const errors = []; const origErr = console.error; console.error = (...a) => { errors.push(a.join(' ')); };
+  renderer.render(scene, cam); console.error = origErr;
+  const prog = renderer.info.programs.length;
+  assert(errors.length === 0, 'shader errors: ' + errors.join(' | ').slice(0, 300));
+  return 'programs: ' + prog;
+});
+
+const out = document.getElementById('out');
+out.innerHTML = `three r${THREE.REVISION}\n` + results.map(([ok, n, d]) => `<span class="${ok ? 'ok' : 'bad'}">${ok ? 'PASS' : 'FAIL'}</span> ${n}${d ? '\n       ' + d : ''}`).join('\n') +
+  `\n\n${results.filter((r) => r[0]).length}/${results.length} passed`;
+window.__tests = results.map(([ok, n, d]) => ({ ok, n, d }));
+</script></body></html>
