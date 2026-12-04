@@ -1,0 +1,24 @@
+{
+  "name": "three-perf-toolkit",
+  "version": "0.1.0",
+  "description": "Small, independent performance helpers for three.js (WebGL + WebGPU), extracted from a production browser-based 3D multiplayer world.",
+  "type": "module",
+  "license": "MIT",
+  "author": "kadiryigit1923",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./cheap-bloom": "./src/cheap-bloom.js",
+    "./packed-lighting": "./src/packed-lighting.js",
+    "./octahedral": "./src/octahedral.js",
+    "./texture-tools": "./src/texture-tools.js",
+    "./backend-select": "./src/backend-select.js",
+    "./matrix-skip": "./src/matrix-skip.js",
+    "./webgl-light-chunks": "./src/webgl-light-chunks.js"
+  },
+  "files": ["src", "README.md", "LICENSE", "NOTICE.md"],
+  "sideEffects": false,
+  "peerDependencies": { "three": ">=0.186.0" },
+  "keywords": ["three", "threejs", "webgl", "webgpu", "performance", "optimization", "mobile", "bloom", "tsl"],
+  "scripts": { "check": "node scripts/check.mjs" }
+}
