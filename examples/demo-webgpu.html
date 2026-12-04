@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>three-perf-toolkit demo (WebGPU)</title>
+<style>html,body{margin:0;height:100%;background:#000;color:#ddd;font:13px/1.4 system-ui,sans-serif}
+#hud{position:fixed;left:8px;top:8px;background:#000a;padding:6px 8px;border-radius:4px;white-space:pre}</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
+  "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.webgpu.js",
+  "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.tsl.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="hud">loading…</div>
+<script type="module">
+import * as THREE from 'three';
+import * as WebGPU from 'three/webgpu';
+import * as TSL from 'three/tsl';
+import { selectBackend, markStartupFinished, createCheapBloom, installMatrixSkip } from '../src/index.js';
+import { PackedLighting } from '../src/packed-lighting.js';
+
+const hud = document.getElementById('hud');
+const q = new URLSearchParams(location.search);
+const result = { backend: null, reason: null, bloomFailed: null, lightsOk: false, errors: [] };
+window.__result = result;
+addEventListener('error', (e) => result.errors.push(String(e.message)));
+addEventListener('unhandledrejection', (e) => result.errors.push(String(e.reason)));
+
+// pick the backend with the toolkit (this page forces WebGPU in the URL: ?gpu=webgpu)
+const choice = await selectBackend({ storagePrefix: 'tpt-demo' });
+result.backend = choice.backend; result.reason = choice.reason; result.adapter = choice.adapter;
+if (choice.backend !== 'webgpu') { hud.textContent = 'WebGPU not selected: ' + choice.reason; throw new Error('no webgpu: ' + choice.reason); }
+
+const renderer = new WebGPU.WebGPURenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+renderer.lighting = new PackedLighting({ maxPointLights: 64, maxSpotLights: 40 });   // must be set before the first render
+await renderer.init();
+
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x05060a);
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 200); camera.position.set(0, 2.2, 9);
+scene.add(new THREE.AmbientLight(0x404050, 0.6));
+const lights = [];
+for (let i = 0; i < 6; i++) { const l = new THREE.PointLight(0xffe2b0, 40, 14, 2); l.position.set(-10 + i * 4, 3, 2); scene.add(l); lights.push(l); }
+const spot = new THREE.SpotLight(0xaaccff, 80, 20, 0.5, 0.5, 2); spot.position.set(0, 8, 4); spot.target.position.set(0, 0, 0); scene.add(spot, spot.target);
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 30), new THREE.MeshStandardMaterial({ color: 0x777777, roughness: 0.9, metalness: 0 }));
+floor.rotation.x = -Math.PI / 2; scene.add(floor);
+for (let i = 0; i < 6; i++) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.35, 24, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.5, 1.2), toneMapped: false }));
+  m.position.set(-10 + i * 4, 3, 2); scene.add(m);
+}
+const cube = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 1.5), new THREE.MeshStandardMaterial({ color: 0x3355ff, roughness: 0.5 })); cube.position.y = 1; scene.add(cube);
+
+installMatrixSkip();
+const bloom = q.get('bloom') === '0' ? null : createCheapBloom(renderer, { webgpu: true, TSL, WebGPU });
+
+let frames = 0, t0 = performance.now(), toggled = false;
+renderer.setAnimationLoop((t) => {
+  cube.rotation.y = t * 0.001; cube.position.x = Math.sin(t * 0.0005) * 6;
+  // light count changes at runtime: with PackedLighting this must not break/recompile the shader
+  if (!toggled && frames === 40) { lights[2].visible = false; lights[4].intensity = 0; toggled = true; }
+  renderer.render(scene, camera);
+  if (bloom) bloom.render(camera);
+  frames++;
+  if (frames === 30) markStartupFinished();
+  if (t - t0 > 1000) {
+    result.bloomFailed = bloom ? bloom.failed : null; result.lightsOk = frames > 60; result.frames = frames;
+    hud.textContent = `WebGPU (${choice.adapter && choice.adapter.vendor} ${choice.adapter && choice.adapter.architecture}) | reason: ${choice.reason}\nthree r${THREE.REVISION}\nPackedLighting + cheap-bloom(webgpu)\nbloom failed: ${result.bloomFailed}\nframes: ${frames}  errors: ${result.errors.length}`;
+  }
+});
+</script>
+</body>
+</html>

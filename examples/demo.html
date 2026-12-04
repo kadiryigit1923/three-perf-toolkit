@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>three-perf-toolkit demo (WebGL)</title>
+<style>html,body{margin:0;height:100%;background:#000;color:#ddd;font:13px/1.4 system-ui,sans-serif}
+#hud{position:fixed;left:8px;top:8px;background:#000a;padding:6px 8px;border-radius:4px;white-space:pre}</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="hud">loading…</div>
+<script type="module">
+import * as THREE from 'three';
+import { createCheapBloom, installMatrixSkip, installLightChunks, cheapLights } from '../src/index.js';
+
+const q = new URLSearchParams(location.search);
+const useBloom = q.get('bloom') !== '0', useSkip = q.get('skip') !== '0';
+
+const applied = installLightChunks();           // must run before materials compile
+const ms = useSkip ? installMatrixSkip() : null;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x05060a);
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 200); camera.position.set(0, 2.2, 9);
+scene.add(new THREE.AmbientLight(0x404050, 0.6));
+for (let i = 0; i < 6; i++) { const l = new THREE.PointLight(0xffe2b0, 40, 14, 2); l.position.set(-10 + i * 4, 3, 2); scene.add(l); }
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 30), new THREE.MeshStandardMaterial({ color: 0x777777, roughness: 0.95, metalness: 0 }));
+floor.rotation.x = -Math.PI / 2; scene.add(floor);
+cheapLights(floor.material, true);              // matte floor -> Lambert-only light path
+
+// glowing bulbs: bright white => above threshold => bloom
+const bulbs = new THREE.Group(); scene.add(bulbs);
+for (let i = 0; i < 6; i++) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.35, 24, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.5, 1.2), toneMapped: false }));
+  m.position.set(-10 + i * 4, 3, 2); bulbs.add(m);
+}
+// a big hidden subtree (should cost ~nothing with matrix-skip) + a moving cube
+const hidden = new THREE.Group(); hidden.visible = false; scene.add(hidden);
+for (let i = 0; i < 3000; i++) { const g = new THREE.Group(); g.position.set(Math.random() * 50, 0, Math.random() * 50); g.add(new THREE.Object3D()); hidden.add(g); }
+const cube = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 1.5), new THREE.MeshStandardMaterial({ color: 0x3355ff, roughness: 0.5 })); cube.position.y = 1; scene.add(cube);
+
+const bloom = useBloom ? createCheapBloom(renderer, { exclude: () => [] }) : null;
+const hud = document.getElementById('hud');
+let t0 = performance.now(), frames = 0, fps = 0, upd = 0;
+window.__ready = false;
+function loop(t) {
+  cube.rotation.y = t * 0.001; cube.position.x = Math.sin(t * 0.0005) * 6;
+  const a = performance.now();
+  scene.updateMatrixWorld();                    // measure the matrix walk separately
+  upd += performance.now() - a;
+  renderer.render(scene, camera);
+  if (bloom) bloom.render(camera);
+  frames++; if (t - t0 > 1000) { fps = frames; frames = 0; t0 = t; hud.textContent =
+    `three r${THREE.REVISION}  | bloom:${useBloom} skip:${useSkip}\nlight chunks: ${JSON.stringify(applied)}\nbloom failed: ${bloom ? bloom.failed : '-'}\nfps: ${fps}  | updateMatrixWorld avg: ${(upd / Math.max(1, fps)).toFixed(3)} ms\n(?bloom=0 &skip=0 to compare)`; upd = 0; window.__ready = true; }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+window.__info = () => ({ applied, failed: bloom ? bloom.failed : null, fps, rev: THREE.REVISION });
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+</script>
+</body>
+</html>
