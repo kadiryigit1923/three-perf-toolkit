@@ -83,7 +83,9 @@ browser on phones and desktops. Figures from the original code comments (measure
 
 ## Testing
 
-Everything runs in a plain browser page, no build tools. Serve the folder (`python -m http.server`) and open:
+Everything runs in a plain browser page, no build tools. Serve the folder (`python -m http.server`) and open the pages below.
+The first two also run headless in CI on every push (`npm test`, Playwright + Chromium; see `.github/workflows/ci.yml`);
+locally: `npm i --no-save playwright && npx playwright install chromium && npm test` (or `PW_CHANNEL=chrome npm test` to reuse an installed Chrome).
 
 | Page | What it checks | Result when this was written |
 |---|---|---|
@@ -103,7 +105,7 @@ randomized test uses plain groups), a pixel-level comparison of `PackedLighting`
 
 ## Roadmap
 
-* WebGPU example + a headless/GPU-enabled test run in CI.
+* GPU-enabled CI run for the WebGPU demo (CI currently covers the WebGL unit tests and the matrix-skip equivalence test only).
 * Benchmarks reproducing the numbers above on public scenes.
 * Per-module npm entry points and a bundled single-file build (`dist/`).
 
