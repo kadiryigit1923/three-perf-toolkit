@@ -64,6 +64,10 @@ Those are private APIs and may change between three releases. The WebGL path use
 
 **packed-lighting** is derived from three's own `DynamicLighting` addon (MIT, see `NOTICE.md`). Directional and hemisphere
 lights are deliberately not packed: each array is a separate uniform buffer and WebGPU allows 12 per stage.
+On three r186 the upstream `DynamicLightsNode.setupLightsNode()` replaced the base class's version without reading
+`builder.context.materialLightings`, so materials lit by an environment map (or light map / AO) lost that lighting; this module
+re-adds those nodes. (Found by reading the r186 and r187 sources: r187's `DynamicLightsNode` calls `super.setupLightsNode()`,
+which includes them, so the issue looks fixed upstream. Not re-tested visually on r187.)
 
 **backend-select** defaults are conservative: Chromium-only WebGPU, software adapters rejected, user preference and
 `?gpu=webgl|webgpu` override all automatic rules. `androidUsesWebGL` is **off** by default; the original project turned it on
