@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>three-perf-toolkit - performance helpers for three.js</title>
+<meta name="description" content="Small, standalone performance helpers for three.js (WebGL + WebGPU): matrix-update skipping, light-loop skipping, cheap bloom, packed lighting, texture helpers, backend fallback.">
+<style>
+  body{font:16px/1.55 system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 16px;background:#101114;color:#e4e4e7}
+  a{color:#7cb7ff} h1{margin-bottom:4px} .sub{color:#a1a1aa;margin-top:0}
+  ul{padding-left:20px} li{margin:8px 0} code{background:#1c1d22;padding:1px 5px;border-radius:4px}
+  .note{border-left:3px solid #52525b;padding-left:12px;color:#a1a1aa}
+</style></head>
+<body>
+<h1>three-perf-toolkit</h1>
+<p class="sub">Small, independent performance helpers for three.js (r186+), WebGL and WebGPU. MIT.</p>
+<p><a href="https://github.com/kadiryigit1923/three-perf-toolkit">Source, README and issues on GitHub</a></p>
+
+<h2>Live pages (run in your browser, three.js is loaded from jsDelivr)</h2>
+<ul>
+  <li><a href="examples/demo.html">WebGL demo</a> - cheap bloom, matrix skipping and light-loop patches on a small scene
+      (<code>?bloom=0</code> / <code>?skip=0</code> to compare)</li>
+  <li><a href="examples/demo-webgpu.html">WebGPU demo</a> - backend selection, packed lighting and cheap bloom (needs a WebGPU browser)</li>
+  <li><a href="examples/bench-matrix-skip.html">matrix-skip benchmark</a> - CPU time of <code>updateMatrixWorld()</code>, with and without the patch (takes about 30 seconds; the page stays blank until it finishes)</li>
+  <li><a href="examples/matrix-skip-test.html">matrix-skip equivalence test</a> - randomized check that the patch changes no matrix</li>
+  <li><a href="examples/unit-tests.html">unit tests</a> - 13 checks (texture cache, octahedral mapping, backend rules, light chunks)</li>
+</ul>
+
+<p class="note">Numbers on these pages depend on your device. If something looks wrong on yours, please open an issue with
+the page's text output and your browser/GPU - the issue template on GitHub has a short form for it.</p>
+</body></html>
