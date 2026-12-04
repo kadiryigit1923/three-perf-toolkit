@@ -3,10 +3,12 @@
 // Problem: every render three.js walks the WHOLE scene graph (hidden regions included) in
 // Object3D.updateMatrixWorld(), rebuilds each matrixAutoUpdate object's local matrix from position /
 // quaternion / scale, and multiplies the world matrix. For an object that did not move both steps
-// give the same result again. In one phone profile (4x slowed CPU) this was ~12% of a walking frame; in a
-// 200-player room with many hidden characters it was up to 12% of the frame.
+// give the same result again. In the original project's phone profiles this was a noticeable share of the frame;
+// examples/bench-matrix-skip.html measures the saving on a synthetic scene (about 2x when nothing is hidden, far more
+// when most regions are hidden).
 //
-// What this does (the result is identical; verified by pixel comparison in the original project):
+// What this does (the result is identical; examples/matrix-skip-test.html checks it with randomized operations, and it
+// was also compared pixel-for-pixel in the original project):
 //   1) the local matrix is rebuilt only when position / quaternion / scale / parent actually changed;
 //   2) the world matrix is multiplied only when the local matrix changed or the parent moved (three's own rule);
 //   3) HIDDEN subtrees are skipped after one full computation. Only the subtree ROOT keeps fresh matrices

@@ -14,7 +14,9 @@ const server = createServer(async (req, res) => {
   try {
     const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^([/\\])+/, '');
     if (path.includes('..')) { res.writeHead(403).end(); return; }
-    const body = await readFile(join(root, path));
+    let body = await readFile(join(root, path));
+    // THREE_VERSION=0.187.0 re-points the pages' import map at another three.js release (to check newer versions).
+    if (process.env.THREE_VERSION && path.endsWith('.html')) body = Buffer.from(body.toString('utf8').replaceAll('three@0.186.0', `three@${process.env.THREE_VERSION}`));
     res.writeHead(200, { 'content-type': MIME[extname(path)] || 'application/octet-stream' }).end(body);
   } catch (_) { res.writeHead(404).end('not found'); }
 });
@@ -34,8 +36,9 @@ async function run(name, page_, waitFn, report) {
   try { await page.waitForFunction(waitFn, null, { timeout: 60000 }); }
   catch (e) { console.error(`FAIL ${name}: timed out waiting for results`, errors); failed++; await page.close(); return; }
   const out = await page.evaluate(report);
+  const rev = await page.evaluate(async () => (await import('three')).REVISION);
   const bad = out.bad || [];
-  console.log(`${bad.length ? 'FAIL' : 'ok  '} ${name}: ${out.summary}`);
+  console.log(`${bad.length ? 'FAIL' : 'ok  '} ${name}: ${out.summary} (three r${rev})`);
   for (const b of bad) console.error('   -', b);
   if (bad.length || errors.length) { failed++; for (const e of errors) console.error('   page error:', e); }
   await page.close();
@@ -50,6 +53,15 @@ await run('matrix-skip-test.html', 'matrix-skip-test.html', () => window.__resul
   const r = window.__result;
   return { summary: `${r.total} comparisons, ${Array.isArray(r.bad) ? r.bad.length : r.bad} mismatches`, bad: Array.isArray(r.bad) ? r.bad.map(String) : (r.bad ? [`${r.bad} mismatches`] : []) };
 });
+
+// BENCH=1 also runs the CPU-only matrix-skip benchmark and prints its table (informational, never fails the run).
+if (process.env.BENCH) {
+  const page = await browser.newPage();
+  await page.goto(`${base}/examples/bench-matrix-skip.html`, { waitUntil: 'commit' });   // the module blocks 'load' while it measures
+  await page.waitForFunction(() => window.__bench !== undefined, null, { timeout: 180000 });
+  console.log('\n' + await page.evaluate(() => document.getElementById('out').textContent));
+  await page.close();
+}
 
 await browser.close();
 server.close();

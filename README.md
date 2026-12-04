@@ -77,14 +77,14 @@ browser on phones and desktops. Figures from the original code comments (measure
 * In one hallway scene (GTX 1660 Super, high quality) the point/spot light loop was ~80% of GPU time; `webgl-light-chunks`
   targets exactly that cost.
 * Rebuilding matrices of unchanged objects was ~12% of a walking frame on a 4x-throttled CPU profile (phone simulation);
-  `matrix-skip` removes that work.
+  `matrix-skip` removes that work. (A reproducible synthetic benchmark is in [Benchmarks](#benchmarks) below.)
 * On phones the project compressed its baked light atlases to KTX2/UASTC (about 53 MB of GPU texture memory down to about 13 MB in total).
   `texture-tools` only provides the shared loader pool for that; the compression itself is done offline with `toktx`.
 
 ## Testing
 
 Everything runs in a plain browser page, no build tools. Serve the folder (`python -m http.server`) and open the pages below.
-The first two also run headless in CI on every push (`npm test`, Playwright + Chromium; see `.github/workflows/ci.yml`);
+The first two also run headless in CI on every push, against three r186 and r187 (`npm test`, Playwright + Chromium; see `.github/workflows/ci.yml`);
 locally: `npm i --no-save playwright && npx playwright install chromium && npm test` (or `PW_CHANNEL=chrome npm test` to reuse an installed Chrome).
 
 | Page | What it checks | Result when this was written |
@@ -98,10 +98,28 @@ While writing the tests one real bug turned up and was fixed: `setBackendPrefere
 `selectBackend()` had run first. The helpers now take `{ storagePrefix }` too.
 
 **Not verified yet (be careful, device reports welcome):**
+the WebGPU demo and `packed-lighting` on three r187 (r187 reworked `DynamicLightsNode`, which `packed-lighting` was adapted from;
+the WebGL tests do pass on r187),
 `octTsl` (the TSL twin; only the GLSL version is tested), `createKTX2Pool` (needs a `.ktx2` file and the Basis transcoder),
 `matrix-skip` with skinned meshes and positional audio (the rule is implemented and was checked in the original project, but the
 randomized test uses plain groups), a pixel-level comparison of `PackedLighting` against three's default lighting, the WebGPU path of
 `cheap-bloom` on non-NVIDIA GPUs and on mobile, and everything on Safari/Firefox.
+
+## Benchmarks
+
+`examples/bench-matrix-skip.html` (CPU only, no GPU needed) times `scene.updateMatrixWorld()` on a synthetic scene of 20,201 nodes
+(1 root, 200 regions, 100 children each), with and without `installMatrixSkip()`. Run it with `BENCH=1 npm test` or open the page.
+Three runs on one Windows desktop (headless Chrome 158, three r186, machine not otherwise idle, so run-to-run spread is about +/-25%):
+
+| Scenario | three's default | with `matrix-skip` | Speed-up (3 runs) |
+|---|---|---|---|
+| all visible, 50 objects move per frame | 3.3 - 4.1 ms | 1.7 - 2.3 ms | 1.8x - 2.0x |
+| all visible, nothing moves | 3.5 - 4.1 ms | 2.0 - 3.0 ms | 1.4x - 1.8x |
+| 75% of regions hidden, 50 objects move | 3.4 - 4.2 ms | 0.20 - 0.24 ms | 17x - 19x |
+
+Read this as "the mechanism works and by roughly how much on a synthetic scene", not as a promise for your scene: a real scene has
+fewer nodes per frame to skip, or more. The numbers are CPU time of that one call only, not frame time. If you get very different
+results on your hardware, please open an issue with the page's output.
 
 ## Roadmap
 

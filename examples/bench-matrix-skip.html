@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>matrix-skip benchmark</title>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js" } }</script>
+<style>body{font:14px system-ui;background:#111;color:#ddd;padding:16px}pre{font:13px ui-monospace,monospace}</style></head>
+<body><pre id="out">running…</pre>
+<script type="module">
+// CPU-only benchmark: time of scene.updateMatrixWorld() per frame, with and without installMatrixSkip().
+// Scene: 1 root -> 200 "regions" -> 100 children each (20,200 nodes), a few objects move every frame.
+// Numbers depend heavily on the CPU and browser: compare the two columns on the SAME machine, not across machines.
+import * as THREE from 'three';
+import { installMatrixSkip } from '../src/matrix-skip.js';
+
+const REGIONS = 200, PER_REGION = 100, FRAMES = 120, RUNS = 7;
+
+function build() {
+  const scene = new THREE.Scene(), regions = [];
+  for (let r = 0; r < REGIONS; r++) {
+    const g = new THREE.Group(); g.position.set(r * 3, 0, 0); scene.add(g); regions.push(g);
+    for (let i = 0; i < PER_REGION; i++) { const o = new THREE.Object3D(); o.position.set(i, 0.5, 0); o.rotation.y = i * 0.01; g.add(o); }
+  }
+  return { scene, regions };
+}
+const median = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1];
+
+// scenario: { name, hiddenFraction, movingObjects }
+function measure(patched, sc) {
+  const ms = patched ? installMatrixSkip({ skipHidden: true }) : null;
+  const { scene, regions } = build();
+  const hidden = Math.round(REGIONS * sc.hiddenFraction);
+  scene.updateMatrixWorld(true);                       // first full pass (both variants)
+  for (let r = 0; r < hidden; r++) regions[r].visible = false;
+  const movers = [];
+  for (let k = 0; k < sc.movingObjects; k++) movers.push(regions[hidden + (k % (REGIONS - hidden))].children[k % PER_REGION]);
+  for (let f = 0; f < 20; f++) scene.updateMatrixWorld();          // warm-up (JIT)
+  const runs = [];
+  for (let run = 0; run < RUNS; run++) {
+    const t0 = performance.now();
+    for (let f = 0; f < FRAMES; f++) { for (const m of movers) m.position.x += 0.001; scene.updateMatrixWorld(); }
+    runs.push((performance.now() - t0) / FRAMES);
+  }
+  if (ms) ms.uninstall();
+  return median(runs);
+}
+
+const scenarios = [
+  { name: 'all visible, 50 objects move', hiddenFraction: 0, movingObjects: 50 },
+  { name: 'all visible, nothing moves', hiddenFraction: 0, movingObjects: 0 },
+  { name: '75% of regions hidden, 50 objects move', hiddenFraction: 0.75, movingObjects: 50 },
+];
+const rows = [];
+for (const sc of scenarios) {
+  // interleave to reduce drift: plain, patched, plain, patched; keep the better (lower) of each pair set
+  const plain = [], patched = [];
+  for (let i = 0; i < 2; i++) { plain.push(measure(false, sc)); patched.push(measure(true, sc)); }
+  const a = Math.min(...plain), b = Math.min(...patched);
+  rows.push({ scenario: sc.name, plainMs: +a.toFixed(3), patchedMs: +b.toFixed(3), speedup: +(a / b).toFixed(2) });
+}
+const nodes = 1 + REGIONS + REGIONS * PER_REGION;
+document.getElementById('out').textContent =
+  `three r${THREE.REVISION}   nodes: ${nodes}   frames/run: ${FRAMES}   runs: ${RUNS} (median), best of 2 passes\n` +
+  `UA: ${navigator.userAgent}\n\n` +
+  'scenario'.padEnd(42) + 'plain ms'.padStart(10) + 'patched ms'.padStart(12) + 'speedup'.padStart(9) + '\n' +
+  rows.map((r) => r.scenario.padEnd(42) + String(r.plainMs).padStart(10) + String(r.patchedMs).padStart(12) + (r.speedup + 'x').padStart(9)).join('\n');
+window.__bench = { rev: THREE.REVISION, nodes, rows };
+</script></body></html>
