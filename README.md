@@ -1,5 +1,8 @@
 # three-perf-toolkit
 
+[![CI](https://github.com/kadiryigit1923/three-perf-toolkit/actions/workflows/ci.yml/badge.svg)](https://github.com/kadiryigit1923/three-perf-toolkit/actions/workflows/ci.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Small, independent performance helpers for [three.js](https://threejs.org) (WebGL **and** WebGPU), extracted from
 a browser-based 3D multiplayer world (~90k lines of own code) that has to run on phones. Each file is standalone:
 copy one file or import only what you need. No build step, ES modules, `three` is the only peer dependency (r186+).
