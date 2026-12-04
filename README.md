@@ -98,8 +98,8 @@ While writing the tests one real bug turned up and was fixed: `setBackendPrefere
 `selectBackend()` had run first. The helpers now take `{ storagePrefix }` too.
 
 **Not verified yet (be careful, device reports welcome):**
-the WebGPU demo and `packed-lighting` on three r187 (r187 reworked `DynamicLightsNode`, which `packed-lighting` was adapted from;
-the WebGL tests do pass on r187),
+`packed-lighting` on three r187 beyond "it renders" (r187 reworked `DynamicLightsNode`, which `packed-lighting` was adapted from;
+the WebGPU demo runs on r187 with no errors and `bloom.failed === false` on an NVIDIA Turing GPU, and the WebGL tests pass, but nothing was pixel-compared),
 `octTsl` (the TSL twin; only the GLSL version is tested), `createKTX2Pool` (needs a `.ktx2` file and the Basis transcoder),
 `matrix-skip` with skinned meshes and positional audio (the rule is implemented and was checked in the original project, but the
 randomized test uses plain groups), a pixel-level comparison of `PackedLighting` against three's default lighting, the WebGPU path of
